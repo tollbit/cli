@@ -1,0 +1,14 @@
+openapi: 3.1.0
+info:
+  title: Example Search
+paths:
+  /search:
+    get:
+      operationId: searchDocuments
+      x-tollbit:
+        price:
+          priceMicros: 100000
+          currency: USD
+      responses:
+        "200":
+          description: OK

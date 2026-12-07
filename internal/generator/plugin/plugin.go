@@ -112,10 +112,7 @@ func Generate(root string) ([]string, error) {
 // SkillsDir. Each is exactly what `tollbit guide --skill <name>` prints from a
 // release build.
 func skills() (map[string][]byte, error) {
-	names, err := skill.Names()
-	if err != nil {
-		return nil, err
-	}
+	names := skill.Names()
 	rendered := make(map[string][]byte, len(names))
 	for _, name := range names {
 		markdown, err := releaseGuide(name)
@@ -144,7 +141,7 @@ func releaseGuide(name string) (string, error) {
 	config.Credentials.StorageDir = dir
 
 	var stdout, stderr bytes.Buffer
-	cmd := cli.NewCommandTree(app.Factory{Config: config})
+	cmd := cli.NewCommandTree(app.NewFactory(config))
 	cmd.SetArgs([]string{"guide", "--skill", name})
 	cmd.SetOut(&stdout)
 	cmd.SetErr(&stderr)

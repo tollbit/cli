@@ -46,6 +46,7 @@ checksum:
   extra_files:
     - glob: ./prompts/install-prompt.md
     - glob: ./prompts/install-troubleshooting.md
+    - glob: ./prompts/create-agent-function.md
     - glob: ./scripts/install.sh
     - glob: ./scripts/install.ps1
 
@@ -58,5 +59,6 @@ release:
   extra_files:
     - glob: ./prompts/install-prompt.md
     - glob: ./prompts/install-troubleshooting.md
+    - glob: ./prompts/create-agent-function.md
     - glob: ./scripts/install.sh
     - glob: ./scripts/install.ps1

@@ -1,7 +1,8 @@
 // Package prompts generates the prompts in prompts/ that agents are given,
 // each from its template (prompts/*.template.md): the install prompt, with its
 // hints table from the platforms file, and the install troubleshooting prompt,
-// which the install prompt also embeds as its last section.
+// which the install prompt also embeds as its last section, and the create
+// agent function prompt.
 // Templates name the release as {{version}}. cmd/gen-prompts (make prompts)
 // runs it.
 package prompts
@@ -22,6 +23,9 @@ import (
 const (
 	TroubleshootTemplatePath = "prompts/install-troubleshooting.template.md"
 	TroubleshootPromptPath   = "prompts/install-troubleshooting.md"
+
+	CreateFunctionTemplatePath = "prompts/create-agent-function.template.md"
+	CreateFunctionPromptPath   = "prompts/create-agent-function.md"
 )
 
 // versionPlaceholder marks where a template names the release.
@@ -39,11 +43,15 @@ func fill(path, rendered, release string) ([]byte, error) {
 
 // Troubleshoot renders the install troubleshooting prompt for this release.
 func Troubleshoot(root string) ([]byte, error) {
-	template, err := os.ReadFile(filepath.Join(root, TroubleshootTemplatePath))
+	return renderTemplate(root, TroubleshootTemplatePath)
+}
+
+func renderTemplate(root, templatePath string) ([]byte, error) {
+	template, err := os.ReadFile(filepath.Join(root, templatePath))
 	if err != nil {
 		return nil, err
 	}
-	return fill(TroubleshootTemplatePath, string(template), version.Version)
+	return fill(templatePath, string(template), version.Version)
 }
 
 // Files returns the content every generated prompt should have, keyed by its
@@ -58,6 +66,11 @@ func Files(root string) (map[string][]byte, error) {
 		return nil, err
 	}
 	files[TroubleshootPromptPath] = troubleshoot
+	createFunction, err := renderTemplate(root, CreateFunctionTemplatePath)
+	if err != nil {
+		return nil, err
+	}
+	files[CreateFunctionPromptPath] = createFunction
 	return files, nil
 }
 

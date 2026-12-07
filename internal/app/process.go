@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net/http"
+	"os"
 	"sync"
 
 	"github.com/tollbit/cli/internal/client/versionpolicy"
@@ -18,23 +18,35 @@ import (
 // add things here that no command flag can change.
 type Process struct {
 	config configuration.Config
+	stderr func() io.Writer
 
 	updateHandler func() *cliupdate.Handler
 	versionPolicy func() (versionpolicy.Client, error)
 	updateChecker func() (cliupdate.Checker, error)
 }
 
-// NewProcess returns the run's Process; update notices go to stderr.
-func NewProcess(config configuration.Config, stderr io.Writer) *Process {
-	p := &Process{config: config}
+// NewProcess returns the run's Process. Update notices go to os.Stderr until
+// SetStderr points them elsewhere.
+func NewProcess(config configuration.Config) *Process {
+	p := &Process{
+		config: config,
+		stderr: func() io.Writer { return os.Stderr },
+	}
 	p.updateHandler = sync.OnceValue(func() *cliupdate.Handler {
-		h := cliupdate.NewHandler(stderr)
+		h := cliupdate.NewHandler(func() io.Writer { return p.stderr() })
 		h.ConfigureSelfInstall(config)
 		return h
 	})
 	p.versionPolicy = sync.OnceValues(p.buildVersionPolicy)
 	p.updateChecker = sync.OnceValues(p.buildUpdateChecker)
 	return p
+}
+
+// SetStderr sends update notices to the writer stderr returns when one
+// prints. NewCommandTree points it at the root command's ErrOrStderr, so
+// whatever the command tree's SetErr chooses also gets the notices.
+func (p *Process) SetStderr(stderr func() io.Writer) {
+	p.stderr = stderr
 }
 
 // UpdateHandler returns the run's one update handler, so the update notice
@@ -47,12 +59,6 @@ func (p *Process) UpdateHandler() *cliupdate.Handler {
 // version policy, refreshing it once per update.check_interval.
 func (p *Process) UpdateChecker() (cliupdate.Checker, error) {
 	return p.updateChecker()
-}
-
-// Transport is the HTTP transport for TollBit API clients: it reports the
-// gateway's latest-version header to the update handler.
-func (p *Process) Transport() http.RoundTripper {
-	return versionpolicy.Transport{HandleVersionUpgradeNotice: p.UpdateHandler().HandleVersionUpgradeNotice}
 }
 
 // RecordUpdateRequired passes a command's error to the update check, which

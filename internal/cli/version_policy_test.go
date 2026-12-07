@@ -90,7 +90,7 @@ func (e *versionPolicyEnv) fakeGatewaySearch(t *testing.T, latestHeader string) 
 func (e versionPolicyEnv) run(t *testing.T, args ...string) versionPolicyResult {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
-	cmd := NewCommandTree(app.NewFactory(e.config, &stderr))
+	cmd := NewCommandTree(app.NewFactory(e.config))
 	cmd.SetArgs(args)
 	cmd.SetIn(strings.NewReader(""))
 	cmd.SetOut(&stdout)

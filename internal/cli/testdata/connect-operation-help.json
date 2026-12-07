@@ -1,0 +1,18 @@
+{
+  "openapi": "3.0.0",
+  "info": {"title": "Better Search", "version": "1.0.0"},
+  "paths": {
+    "/contextualize": {
+      "post": {
+        "operationId": "contextualize",
+        "summary": "Find similar coverage across the web",
+        "x-guidance": "Describe the story you are covering.",
+        "x-tollbit": {"price": {"priceMicros": 5000, "currency": "USD"}},
+        "parameters": [
+          {"name": "story_url", "in": "query", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {"200": {"description": "ok"}}
+      }
+    }
+  }
+}

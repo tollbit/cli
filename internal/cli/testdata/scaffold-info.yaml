@@ -1,0 +1,31 @@
+openapi: 3.1.0
+info:
+  title: Example Search
+  version: 1.2.3
+paths:
+  /search:
+    get:
+      operationId: searchDocuments
+      x-tollbit:
+        price:
+          priceMicros: 100000
+          currency: USD
+      responses:
+        "200":
+          description: OK
+  /free-summary:
+    post:
+      operationId: summarizeFree
+      x-tollbit:
+        price:
+          priceMicros: 0
+          currency: USD
+      responses:
+        "200":
+          description: OK
+  /health:
+    get:
+      operationId: getHealth
+      responses:
+        "200":
+          description: OK

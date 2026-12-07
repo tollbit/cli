@@ -17,7 +17,7 @@ func NewRootCommand(factory app.Factory) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:           "tollbit",
 		Short:         "TollBit CLI",
-		Long:          fmt.Sprintf("TollBit CLI\nversion: %s\n\nAgent? Run `tollbit guide` for orientation, then `tollbit guide --install <SKILLS_DIR>` to register the bundled skill.", version.String()),
+		Long:          fmt.Sprintf("TollBit CLI\nversion: %s\n\nAgent? Run `tollbit guide` for orientation, then `tollbit guide --install <SKILLS_DIR>` to register the bundled skill. Building agent functions? Run `tollbit guide --skill function-dev`.", version.String()),
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
@@ -49,7 +49,7 @@ func NewRootCommand(factory app.Factory) *cobra.Command {
 func checkForUpdate(factory app.Factory, cmd *cobra.Command) error {
 	// check_enabled is not configurable at run time, so the factory's config
 	// is final.
-	if factory.Process == nil || !factory.Config.Update.CheckEnabled || cliupdate.Skip(cmd) {
+	if !factory.Config.Update.CheckEnabled || cliupdate.Skip(cmd) {
 		return nil
 	}
 	ctx := cmd.Context()

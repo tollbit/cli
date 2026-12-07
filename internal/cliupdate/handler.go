@@ -19,7 +19,9 @@ type (
 	// cached update check hands it the full policy; gateway responses hand it
 	// only an upgrade notice. Either way the notice prints at most once.
 	Handler struct {
-		out        io.Writer
+		// out returns where notices go, looked up at each write so the
+		// command tree's stderr decides.
+		out        func() io.Writer
 		noticeOnce sync.Once
 		// current is the running version.
 		current    string
@@ -40,8 +42,9 @@ type (
 	}
 )
 
-// NewHandler returns a Handler that writes notices to out, normally stderr.
-func NewHandler(out io.Writer) *Handler {
+// NewHandler returns a Handler that writes notices to the writer out returns,
+// normally the root command's stderr.
+func NewHandler(out func() io.Writer) *Handler {
 	return &Handler{out: out, current: version.String()}
 }
 
@@ -67,7 +70,7 @@ func (h *Handler) HandleVersionPolicy(policy versionpolicy.Policy) error {
 // most once per Handler.
 func (h *Handler) HandleVersionUpgradeNotice(latest string) {
 	h.noticeOnce.Do(func() {
-		fmt.Fprintln(h.out, installmethod.UpdateInstructions(installmethod.Detect(), latest))
+		fmt.Fprintln(h.out(), installmethod.UpdateInstructions(installmethod.Detect(), latest))
 	})
 }
 

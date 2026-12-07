@@ -11,7 +11,7 @@ func TestParseStandardProblemJSON(t *testing.T) {
 		"title": "Forbidden",
 		"status": 403,
 		"detail": "access denied",
-		"instance": "/agent-fns/v1/payment-tokens",
+		"instance": "/agent-fns/v1/tollbit-auth-tokens",
 		"requestId": "req-123"
 	}`))
 	if err != nil {
@@ -30,7 +30,7 @@ func TestParseStandardProblemJSON(t *testing.T) {
 	if problem.Detail == nil || *problem.Detail != "access denied" {
 		t.Fatalf("detail = %#v", problem.Detail)
 	}
-	if problem.Instance == nil || *problem.Instance != "/agent-fns/v1/payment-tokens" {
+	if problem.Instance == nil || *problem.Instance != "/agent-fns/v1/tollbit-auth-tokens" {
 		t.Fatalf("instance = %#v", problem.Instance)
 	}
 	if problem.RequestID == nil || *problem.RequestID != "req-123" {

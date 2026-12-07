@@ -15,6 +15,7 @@ import (
 	"github.com/tollbit/cli/internal/configuration"
 	"github.com/tollbit/cli/internal/doctor"
 	"github.com/tollbit/cli/internal/version"
+	"github.com/tollbit/cli/skill"
 )
 
 func TestRunDoctorJSONReportsAuthWithoutPrintingTokens(t *testing.T) {
@@ -66,7 +67,11 @@ func TestRunDoctorJSONReportsAuthWithoutPrintingTokens(t *testing.T) {
 	if host == nil || host.Status != doctor.StatusPass {
 		t.Fatalf("expected the local host to pass, got %+v", host)
 	}
-	want := map[string]string{"tollbit-cli": version.Version, "tollbit-analytics": version.Version}
+	want := map[string]string{
+		"tollbit-cli":                version.Version,
+		"tollbit-analytics":          version.Version,
+		"tollbit-agent-function-dev": version.Version,
+	}
 	if !reflect.DeepEqual(skills, want) {
 		t.Fatalf("skills = %v, want %v", skills, want)
 	}
@@ -133,10 +138,11 @@ func skillChecksByName(t *testing.T, output []byte) map[string]doctor.Check {
 func TestDoctorSkillsDirFindsWhatGuideInstalled(t *testing.T) {
 	config := doctorTestConfig(t)
 	dir := t.TempDir()
-	for _, name := range []string{"cli", "analytics"} {
+	names := skill.Names()
+	for _, name := range names {
 		var stdout, stderr bytes.Buffer
 		if code := executeTestCommandWithConfig(config, []string{"guide", "--skill", name, "--install", dir}, nil, &stdout, &stderr); code != 0 {
-			t.Fatalf("guide --install failed: %d %s", code, stderr.String())
+			t.Fatalf("guide --install %s failed: %d %s", name, code, stderr.String())
 		}
 	}
 
@@ -147,10 +153,10 @@ func TestDoctorSkillsDirFindsWhatGuideInstalled(t *testing.T) {
 		t.Fatalf("expected exit 0, got %d: %s %s", code, stdout.String(), stderr.String())
 	}
 	checks := skillChecksByName(t, stdout.Bytes())
-	if len(checks) != 2 {
-		t.Fatalf("got %v, want both skills", checks)
+	if len(checks) != len(names) {
+		t.Fatalf("got %v, want a check for each of %v", checks, names)
 	}
-	for _, name := range []string{"tollbit-cli", "tollbit-analytics"} {
+	for _, name := range names {
 		c := checks[name]
 		if c.Status != doctor.StatusPass || c.InstalledVersion != version.Version || c.Path != filepath.Join(dir, name, "SKILL.md") {
 			t.Fatalf("unexpected check for %s: %+v", name, c)
@@ -182,6 +188,8 @@ func TestDoctorSkillsDirWarnsWithoutFailing(t *testing.T) {
 		"update with `tollbit guide --skill cli --install " + dir + "`",
 		"WARN  tollbit-analytics",
 		"install with `tollbit guide --skill analytics --install " + dir + "`",
+		"WARN  tollbit-agent-function-dev",
+		"install with `tollbit guide --skill function-dev --install " + dir + "`",
 		"All required checks passed",
 	} {
 		if !strings.Contains(output, want) {
@@ -205,6 +213,7 @@ func TestDoctorWithoutSkillsDirListsBundledSkills(t *testing.T) {
 		"Compare with the version: line of your installed SKILL.md.",
 		"bundled with this CLI",
 		"update with `tollbit guide --skill cli --install <skills-dir>`",
+		"update with `tollbit guide --skill function-dev --install <skills-dir>`",
 	} {
 		if !strings.Contains(output, want) {
 			t.Fatalf("output should contain %q, got %q", want, output)

@@ -6,6 +6,7 @@ package cliupdate
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/launchdarkly/go-semver"
@@ -57,7 +58,7 @@ func (h *Handler) ConfigureSelfInstall(config configuration.Config) {
 		installmethod.MethodNPM: npm.Installer{
 			LockDir:    config.Runtime.StateDir,
 			Executable: h.executable,
-			Output:     h.out,
+			Output:     writerFunc(h.out),
 		},
 	}
 }
@@ -73,13 +74,13 @@ func (h *Handler) installRequired(ctx context.Context, required RequiredError) e
 		return required
 	}
 	target := installTarget(required)
-	_, _ = fmt.Fprintf(h.out, "Updating the TollBit CLI from %s to %s...\n", h.current, target)
+	_, _ = fmt.Fprintf(h.out(), "Updating the TollBit CLI from %s to %s...\n", h.current, target)
 	result, err := h.installers[method].Install(ctx, h.current, target)
 	if err != nil {
-		_, _ = fmt.Fprintf(h.out, "Could not update the TollBit CLI: %v\n", err)
+		_, _ = fmt.Fprintf(h.out(), "Could not update the TollBit CLI: %v\n", err)
 		return required
 	}
-	_, _ = fmt.Fprintf(h.out, "Updated the TollBit CLI to %s; running the command again.\n", result.Version)
+	_, _ = fmt.Fprintf(h.out(), "Updated the TollBit CLI to %s; running the command again.\n", result.Version)
 	return RestartError{Path: result.Path, Version: result.Version}
 }
 
@@ -119,4 +120,11 @@ func installTarget(required RequiredError) string {
 		return required.Minimum
 	}
 	return required.Latest
+}
+
+// writerFunc writes to whatever writer it returns at the time of each write.
+type writerFunc func() io.Writer
+
+func (f writerFunc) Write(p []byte) (int, error) {
+	return f().Write(p)
 }

@@ -20,8 +20,10 @@ import (
 	"github.com/tollbit/cli/internal/agentauth"
 	"github.com/tollbit/cli/internal/app"
 	"github.com/tollbit/cli/internal/client/auth"
+	"github.com/tollbit/cli/internal/client/foundry"
 	"github.com/tollbit/cli/internal/client/tollbit"
 	"github.com/tollbit/cli/internal/configuration"
+	"github.com/tollbit/cli/internal/connect"
 	"github.com/tollbit/cli/internal/tokens/agent"
 	"github.com/tollbit/cli/internal/version"
 )
@@ -34,7 +36,7 @@ const testAgentDefaultNameEnvVar = "TOLLBIT_AGENT_DEFAULT_NAME"
 const testAgentDefaultUserAgentEnvVar = "TOLLBIT_AGENT_DEFAULT_USER_AGENT"
 
 func executeTestCommand(args []string, stdin io.Reader, stdout, stderr *bytes.Buffer) int {
-	cmd := NewCommandTree(app.Factory{Config: testConfig()})
+	cmd := NewCommandTree(app.NewFactory(testConfig()))
 	cmd.SetArgs(args)
 	cmd.SetIn(stdin)
 	cmd.SetOut(stdout)
@@ -77,6 +79,21 @@ func assertStatusValueAlignment(t *testing.T, output string, values []string) {
 			t.Fatalf("expected %q at column %d, got column %d in %q", value, wantColumn, column, output)
 		}
 	}
+}
+
+func testConfigWithServers(t *testing.T, authBaseURL string, foundryBaseURL string) configuration.Config {
+	t.Helper()
+	config := testConfig()
+	storageDir := t.TempDir()
+	config.Runtime.StateDir = storageDir
+	config.Credentials.StorageDir = storageDir
+	if authBaseURL != "" {
+		config.Auth.BaseURL = authBaseURL
+	}
+	if foundryBaseURL != "" {
+		config.Foundry.BaseURL = foundryBaseURL
+	}
+	return config
 }
 
 func testConfig() configuration.Config {
@@ -150,6 +167,9 @@ func TestRunSearchRendersResults(t *testing.T) {
 		}
 		if r.URL.Query().Get("q") != "climate policy" {
 			t.Fatalf("unexpected q: %q", r.URL.Query().Get("q"))
+		}
+		if r.URL.Query().Get("includeFunctions") != "true" {
+			t.Fatalf("unexpected includeFunctions: %q", r.URL.Query().Get("includeFunctions"))
 		}
 		if r.Header.Get("Authorization") != "Bearer "+token {
 			t.Fatalf("unexpected authorization header: %q", r.Header.Get("Authorization"))
@@ -227,12 +247,331 @@ func TestRunSearchJSON(t *testing.T) {
 	if strings.Contains(stderr.String(), "To get pricing:") {
 		t.Fatalf("expected no leading command on stderr for --json, got %q", stderr.String())
 	}
+	if strings.Contains(stdout.String(), `"functions"`) {
+		t.Fatalf("expected absent functions key in --json output, got %q", stdout.String())
+	}
 	var resp tollbit.PagedSearchResultResponse
 	if err := json.NewDecoder(&stdout).Decode(&resp); err != nil {
 		t.Fatal(err)
 	}
 	if len(resp.Items) != 1 || resp.Items[0].Title != "Result" {
 		t.Fatalf("unexpected json response: %#v", resp)
+	}
+	if resp.Functions != nil {
+		t.Fatalf("expected nil functions, got %#v", resp.Functions)
+	}
+}
+
+func runSearchWithResponse(t *testing.T, resp tollbit.PagedSearchResultResponse, args ...string) (stdout, stderr string, code int) {
+	t.Helper()
+	token := testAgentJWT(t)
+	authSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]string{"token": token})
+	}))
+	t.Cleanup(authSrv.Close)
+
+	gatewaySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("includeFunctions") != "true" {
+			t.Errorf("unexpected includeFunctions: %q", r.URL.Query().Get("includeFunctions"))
+		}
+		_ = json.NewEncoder(w).Encode(resp)
+	}))
+	t.Cleanup(gatewaySrv.Close)
+
+	t.Setenv(testAuthBaseURLEnvVar, authSrv.URL)
+	t.Setenv(testGatewayBaseURLEnvVar, gatewaySrv.URL)
+	t.Setenv(testCredentialsStorageDirEnvVar, t.TempDir())
+	var outBuf, errBuf bytes.Buffer
+	code = executeTestCommand(args, nil, &outBuf, &errBuf)
+	return outBuf.String(), errBuf.String(), code
+}
+
+func TestRunSearchRendersFunctions(t *testing.T) {
+	fns := []foundry.AgentFunctionItem{{
+		Name:         "Convert HTML",
+		Description:  "Converts HTML to plain text",
+		FunctionSlug: "convert",
+		Property:     "example.com",
+	}, {
+		Name:         "Summarize",
+		Description:  "   ",
+		FunctionSlug: "summarize",
+		Property:     "news.example",
+	}}
+	stdout, stderr, code := runSearchWithResponse(t, tollbit.PagedSearchResultResponse{
+		NextToken: "page-2",
+		Items: []tollbit.SearchResult{{
+			Title:         "Climate Policy Overview",
+			URL:           "https://example.com/climate",
+			PublishedDate: "2024-06-01",
+			Publisher:     tollbit.Publisher{Domain: "example.com", Name: "Example News"},
+			Availability:  tollbit.Availability{Discoverable: true, ReadyToLicense: true},
+		}},
+		Functions: &fns,
+	}, "search", "climate policy")
+	if code != 0 {
+		t.Fatalf("expected exit code 0, got %d stderr=%q", code, stderr)
+	}
+	for _, want := range []string{
+		"Climate Policy Overview",
+		"Related agent functions:",
+		"1. Convert HTML [convert] @ example.com",
+		"Converts HTML to plain text",
+		"tollbit connect example.com convert --help",
+		"2. Summarize [summarize] @ news.example",
+		"tollbit connect news.example summarize --help",
+		`More results available. Pass --next-token "page-2" to continue.`,
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Fatalf("expected stdout to contain %q, got %q", want, stdout)
+		}
+	}
+	if strings.Contains(stdout, "No agent functions found.") {
+		t.Fatalf("did not expect empty-functions message, got %q", stdout)
+	}
+	if strings.Count(stdout, "Converts HTML to plain text") != 1 {
+		t.Fatalf("expected description once, got %q", stdout)
+	}
+	if idxFns, idxNext := strings.Index(stdout, "Related agent functions:"), strings.Index(stdout, "More results available."); idxFns < 0 || idxNext < 0 || idxFns > idxNext {
+		t.Fatalf("expected functions section before next-token line, got %q", stdout)
+	}
+	if strings.Contains(stdout, "To get pricing:") {
+		t.Fatalf("expected pricing on stderr, not stdout; got %q", stdout)
+	}
+	if !strings.Contains(stderr, "To get pricing:") {
+		t.Fatalf("expected pricing on stderr, got %q", stderr)
+	}
+}
+
+func TestRunSearchEmptyFunctions(t *testing.T) {
+	empty := []foundry.AgentFunctionItem{}
+	stdout, stderr, code := runSearchWithResponse(t, tollbit.PagedSearchResultResponse{
+		Items: []tollbit.SearchResult{{
+			Title: "Result",
+			URL:   "https://example.com/a",
+		}},
+		Functions: &empty,
+	}, "search", "test", "--next-token", "page-2")
+	if code != 0 {
+		t.Fatalf("expected exit code 0, got %d stderr=%q", code, stderr)
+	}
+	if !strings.Contains(stdout, "No agent functions found.") {
+		t.Fatalf("expected empty-functions message, got %q", stdout)
+	}
+	if strings.Contains(stdout, "Related agent functions:") {
+		t.Fatalf("did not expect functions heading, got %q", stdout)
+	}
+}
+
+func TestRunSearchAbsentFunctions(t *testing.T) {
+	stdout, stderr, code := runSearchWithResponse(t, tollbit.PagedSearchResultResponse{
+		Items: []tollbit.SearchResult{{
+			Title: "Result",
+			URL:   "https://example.com/a",
+		}},
+	}, "search", "test")
+	if code != 0 {
+		t.Fatalf("expected exit code 0, got %d stderr=%q", code, stderr)
+	}
+	if strings.Contains(stdout, "Related agent functions:") || strings.Contains(stdout, "No agent functions found.") {
+		t.Fatalf("expected no functions text, got %q", stdout)
+	}
+}
+
+func TestRunSearchEmptyContentResults(t *testing.T) {
+	empty := []foundry.AgentFunctionItem{}
+	stdout, stderr, code := runSearchWithResponse(t, tollbit.PagedSearchResultResponse{
+		Items:     []tollbit.SearchResult{},
+		Functions: &empty,
+	}, "search", "test")
+	if code != 0 {
+		t.Fatalf("expected exit code 0, got %d stderr=%q", code, stderr)
+	}
+	if !strings.Contains(stdout, "No content results.") {
+		t.Fatalf("expected No content results., got %q", stdout)
+	}
+	if strings.Contains(stdout, "No results.") {
+		t.Fatalf("did not expect old No results. text, got %q", stdout)
+	}
+	if !strings.Contains(stdout, "No agent functions found.") {
+		t.Fatalf("expected empty-functions message, got %q", stdout)
+	}
+	if strings.Contains(stderr, "To get pricing:") {
+		t.Fatalf("expected no pricing hint without content items, got %q", stderr)
+	}
+}
+
+func TestRunSearchDropsFunctionsWithoutProperty(t *testing.T) {
+	fns := []foundry.AgentFunctionItem{{
+		Name:         "Convert HTML",
+		FunctionSlug: "convert",
+		Property:     "",
+	}, {
+		Name:         "Summarize",
+		FunctionSlug: "summarize",
+		Property:     "news.example",
+	}}
+	stdout, stderr, code := runSearchWithResponse(t, tollbit.PagedSearchResultResponse{
+		Items:     []tollbit.SearchResult{},
+		Functions: &fns,
+	}, "search", "test")
+	if code != 0 {
+		t.Fatalf("expected exit code 0, got %d stderr=%q", code, stderr)
+	}
+	if strings.Contains(stdout, "Convert HTML") {
+		t.Fatalf("expected empty-property function dropped, got %q", stdout)
+	}
+	if !strings.Contains(stdout, "1. Summarize [summarize] @ news.example") {
+		t.Fatalf("expected remaining function renumbered, got %q", stdout)
+	}
+	if !strings.Contains(stdout, "tollbit connect news.example summarize --help") {
+		t.Fatalf("expected connect hint for remaining function, got %q", stdout)
+	}
+}
+
+func TestRunSearchJSONFunctionsPopulated(t *testing.T) {
+	fns := []foundry.AgentFunctionItem{{
+		Name:            "Convert HTML",
+		Description:     "Converts HTML to plain text",
+		Version:         "1.0.0",
+		PartnerSlug:     "acme",
+		FunctionSlug:    "convert",
+		Property:        "example.com",
+		BaseURL:         "https://api.example.com",
+		OpenapiSpecPath: "/openapi.yaml",
+		SkillPath:       "/skill",
+	}}
+	stdout, stderr, code := runSearchWithResponse(t, tollbit.PagedSearchResultResponse{
+		Items:     []tollbit.SearchResult{},
+		Functions: &fns,
+	}, "search", "test", "--json")
+	if code != 0 {
+		t.Fatalf("expected exit code 0, got %d stderr=%q", code, stderr)
+	}
+	var resp tollbit.PagedSearchResultResponse
+	if err := json.NewDecoder(strings.NewReader(stdout)).Decode(&resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Functions == nil || len(*resp.Functions) != 1 {
+		t.Fatalf("unexpected functions: %#v", resp.Functions)
+	}
+	fn := (*resp.Functions)[0]
+	if fn.Property != "example.com" || fn.FunctionSlug != "convert" || fn.Name != "Convert HTML" {
+		t.Fatalf("unexpected function: %#v", fn)
+	}
+}
+
+func TestRunSearchJSONFunctionsEmptyArray(t *testing.T) {
+	empty := []foundry.AgentFunctionItem{}
+	stdout, stderr, code := runSearchWithResponse(t, tollbit.PagedSearchResultResponse{
+		Items:     []tollbit.SearchResult{},
+		Functions: &empty,
+	}, "search", "test", "--json")
+	if code != 0 {
+		t.Fatalf("expected exit code 0, got %d stderr=%q", code, stderr)
+	}
+	if !strings.Contains(stdout, `"functions": []`) && !strings.Contains(stdout, `"functions":[]`) {
+		t.Fatalf("expected empty functions array preserved, got %q", stdout)
+	}
+	var resp tollbit.PagedSearchResultResponse
+	if err := json.Unmarshal([]byte(stdout), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Functions == nil || len(*resp.Functions) != 0 {
+		t.Fatalf("expected empty non-nil functions, got %#v", resp.Functions)
+	}
+}
+
+func TestRunSearchSeedsCatalogCache(t *testing.T) {
+	token := testAgentJWT(t)
+	authSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]string{"token": token})
+	}))
+	defer authSrv.Close()
+
+	fns := []foundry.AgentFunctionItem{{
+		Name:         "Convert HTML",
+		PartnerSlug:  "acme",
+		FunctionSlug: "convert",
+		Property:     "Example.COM",
+		BaseURL:      "https://api.example.com",
+	}}
+	gatewaySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(tollbit.PagedSearchResultResponse{
+			Items:     []tollbit.SearchResult{},
+			Functions: &fns,
+		})
+	}))
+	defer gatewaySrv.Close()
+
+	storageDir := t.TempDir()
+	t.Setenv(testAuthBaseURLEnvVar, authSrv.URL)
+	t.Setenv(testGatewayBaseURLEnvVar, gatewaySrv.URL)
+	t.Setenv(testCredentialsStorageDirEnvVar, storageDir)
+
+	var stdout, stderr bytes.Buffer
+	code := executeTestCommand([]string{"search", "test", "--json"}, nil, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("expected exit code 0, got %d stderr=%q", code, stderr.String())
+	}
+
+	cache, err := connect.NewPropertyCatalogCache(storageDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, ok := cache.Load("example.com")
+	if !ok {
+		t.Fatal("expected seeded catalog cache")
+	}
+	if len(loaded.Catalog.Functions) != 1 || loaded.Catalog.Functions[0].FunctionSlug != "convert" {
+		t.Fatalf("unexpected catalog: %#v", loaded.Catalog.Functions)
+	}
+	if !loaded.IndexedAt.IsZero() {
+		t.Fatalf("expected IndexedAt unset after seed, got %v", loaded.IndexedAt)
+	}
+}
+
+func TestRunSearchContinuesWhenCatalogSeedFails(t *testing.T) {
+	token := testAgentJWT(t)
+	authSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]string{"token": token})
+	}))
+	defer authSrv.Close()
+
+	fns := []foundry.AgentFunctionItem{{
+		Name:         "Convert HTML",
+		PartnerSlug:  "acme",
+		FunctionSlug: "convert",
+		Property:     "example.com",
+		BaseURL:      "https://api.example.com",
+	}}
+	gatewaySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(tollbit.PagedSearchResultResponse{
+			Items:     []tollbit.SearchResult{},
+			Functions: &fns,
+		})
+	}))
+	defer gatewaySrv.Close()
+
+	storageDir := t.TempDir()
+	// Block catalog writes: connect-catalog must be a directory for Save's MkdirAll.
+	if err := os.WriteFile(filepath.Join(storageDir, "connect-catalog"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(testAuthBaseURLEnvVar, authSrv.URL)
+	t.Setenv(testGatewayBaseURLEnvVar, gatewaySrv.URL)
+	t.Setenv(testCredentialsStorageDirEnvVar, storageDir)
+
+	var stdout, stderr bytes.Buffer
+	code := executeTestCommand([]string{"search", "test"}, nil, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("expected exit code 0 despite seed failure, got %d stderr=%q", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "Related agent functions:") {
+		t.Fatalf("expected search output unchanged, got %q", stdout.String())
+	}
+	if !strings.Contains(stdout.String(), "tollbit connect example.com convert --help") {
+		t.Fatalf("expected connect hint, got %q", stdout.String())
 	}
 }
 
@@ -554,7 +893,7 @@ func TestRunAuthLoginWhoAmIFailureFallsBack(t *testing.T) {
 			config.Auth.BaseURL = authSrv.URL
 			config.Credentials.StorageDir = storageDir
 			config.Runtime.StateDir = storageDir
-			cmd := NewCommandTree(app.Factory{Config: config})
+			cmd := NewCommandTree(app.NewFactory(config))
 			cmd.SetArgs([]string{"auth", "login", "--name", "agent-test"})
 			var stdout, stderr bytes.Buffer
 			cmd.SetOut(&stdout)
@@ -942,7 +1281,7 @@ func TestRunHelpIncludesVersion(t *testing.T) {
 }
 
 func TestRunGuideRendersCLIVersionIntoSkills(t *testing.T) {
-	for _, skill := range []string{"cli", "analytics"} {
+	for _, skill := range []string{"cli", "analytics", "function-dev"} {
 		var stdout, stderr bytes.Buffer
 		code := executeTestCommand([]string{"guide", "--skill", skill}, nil, &stdout, &stderr)
 		if code != 0 {
@@ -979,7 +1318,7 @@ func TestRunGuideRejectsUnknownSkill(t *testing.T) {
 	if code != 2 {
 		t.Fatalf("expected usage exit code 2, got %d", code)
 	}
-	if !strings.Contains(stderr.String(), "expected cli or analytics") {
+	if !strings.Contains(stderr.String(), "expected cli, analytics or function-dev") {
 		t.Fatalf("expected the valid skill names in stderr, got %q", stderr.String())
 	}
 }
@@ -1241,7 +1580,7 @@ func writeCodeAuthorizationPendingForTest(t *testing.T, storageDir string) {
 }
 
 func executeTestCommandWithConfig(config configuration.Config, args []string, stdin io.Reader, stdout, stderr *bytes.Buffer) int {
-	cmd := NewCommandTree(app.Factory{Config: config})
+	cmd := NewCommandTree(app.NewFactory(config))
 	cmd.SetArgs(args)
 	cmd.SetIn(stdin)
 	cmd.SetOut(stdout)

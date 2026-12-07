@@ -1,0 +1,27 @@
+{
+  "openapi": "3.0.0",
+  "info": {"title": "Test", "version": "1.0.0"},
+  "servers": [{"url": "{{SERVER_URL}}"}],
+  "paths": {
+    "/skill": {
+      "get": {
+        "operationId": "getSkill",
+        "responses": {"200": {"description": "ok"}}
+      }
+    },
+    "/convert": {
+      "post": {
+        "operationId": "convertDocument",
+        "summary": "Convert",
+        "x-guidance": "Use for HTML pages.",
+        "x-tollbit": {
+          "price": {"priceMicros": 100, "currency": "USD"}
+        },
+        "parameters": [
+          {"name": "url", "in": "query", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {"200": {"description": "ok"}}
+      }
+    }
+  }
+}

@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"sync"
 
 	"github.com/tollbit/cli/internal/agentauth"
@@ -13,6 +12,7 @@ import (
 	"github.com/tollbit/cli/internal/agentauth/redirect"
 	"github.com/tollbit/cli/internal/client/analytics"
 	"github.com/tollbit/cli/internal/client/auth"
+	"github.com/tollbit/cli/internal/client/foundry"
 	"github.com/tollbit/cli/internal/client/tollbit"
 	"github.com/tollbit/cli/internal/cliruntime"
 	"github.com/tollbit/cli/internal/configuration"
@@ -23,6 +23,7 @@ type Dependencies struct {
 	Analytics     analytics.Client
 	Auth          *auth.Client
 	Tollbit       tollbit.Client
+	Foundry       foundry.Client
 	OBOAuthorizer agentauth.OBOAuthorizer
 	Credentials   *agenttoken.CredentialManager
 	Runtime       *cliruntime.Runtime
@@ -40,6 +41,7 @@ type App struct {
 	auth          func() (*auth.Client, error)
 	analytics     func() (analytics.Client, error)
 	tollbit       func() (tollbit.Client, error)
+	foundry       func() (foundry.Client, error)
 	oboAuthorizer func() (agentauth.OBOAuthorizer, error)
 	credentials   func() (*agenttoken.CredentialManager, error)
 	runtime       func() (*cliruntime.Runtime, error)
@@ -58,6 +60,7 @@ func New(config configuration.Config, opts ...Option) (*App, error) {
 	a.auth = sync.OnceValues(a.buildAuth)
 	a.analytics = sync.OnceValues(a.buildAnalytics)
 	a.tollbit = sync.OnceValues(a.buildTollbit)
+	a.foundry = sync.OnceValues(a.buildFoundry)
 	a.oboAuthorizer = sync.OnceValues(a.buildOBOAuthorizer)
 	a.credentials = sync.OnceValues(a.buildCredentials)
 	a.runtime = sync.OnceValues(a.buildRuntime)
@@ -80,7 +83,7 @@ func (a *App) buildAnalytics() (analytics.Client, error) {
 	if a.deps.Analytics != nil {
 		return a.deps.Analytics, nil
 	}
-	client, err := analytics.NewClient(analytics.Config{BaseURL: a.config.Analytics.BaseURL}, a.apiTransport())
+	client, err := analytics.NewClient(analytics.Config{BaseURL: a.config.Analytics.BaseURL}, nil)
 	if err != nil {
 		return nil, fmt.Errorf("build analytics client: %w", err)
 	}
@@ -106,20 +109,34 @@ func (a *App) buildTollbit() (tollbit.Client, error) {
 	if a.deps.Tollbit != nil {
 		return a.deps.Tollbit, nil
 	}
-	client, err := tollbit.NewClient(tollbit.Config{BaseURL: a.config.Gateway.BaseURL}, a.apiTransport())
+	client, err := tollbit.NewClient(tollbit.Config{
+		BaseURL:                    a.config.Gateway.BaseURL,
+		HandleVersionUpgradeNotice: a.process.UpdateHandler().HandleVersionUpgradeNotice,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("build tollbit client: %w", err)
 	}
 	return client, nil
 }
 
-// apiTransport is the run's API transport, which reports the gateway's
-// latest-version header; nil, the default transport, without a Process.
-func (a *App) apiTransport() http.RoundTripper {
-	if a.process == nil {
-		return nil
+// Foundry returns the agent-functions (Foundry) client, bound to
+// foundry.base_url.
+func (a *App) Foundry() (foundry.Client, error) {
+	return a.foundry()
+}
+
+func (a *App) buildFoundry() (foundry.Client, error) {
+	if a.deps.Foundry != nil {
+		return a.deps.Foundry, nil
 	}
-	return a.process.Transport()
+	client, err := foundry.NewClient(foundry.Config{
+		BaseURL:                    a.config.Foundry.BaseURL,
+		HandleVersionUpgradeNotice: a.process.UpdateHandler().HandleVersionUpgradeNotice,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("build foundry client: %w", err)
+	}
+	return client, nil
 }
 
 func (a *App) OBOAuthorizer() (agentauth.OBOAuthorizer, error) {

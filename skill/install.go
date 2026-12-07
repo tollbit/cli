@@ -2,9 +2,18 @@ package skill
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 )
+
+// Installed reports where Install wrote a skill.
+type Installed struct {
+	// Path is the absolute path of the SKILL.md.
+	Path string
+	// Overwrote reports whether a SKILL.md was already there.
+	Overwrote bool
+}
 
 // Name returns the `name:` field of a skill's YAML frontmatter.
 func Name(md string) (string, error) {
@@ -59,4 +68,33 @@ func InstallDir(arg string, skillName string) string {
 		return cleaned
 	}
 	return filepath.Join(cleaned, skillName)
+}
+
+// Install writes a rendered skill to <path>/<skill-name>/SKILL.md, or to
+// <path>/SKILL.md when path already names the skill folder (see InstallDir).
+func Install(path, markdown string) (Installed, error) {
+	skillName, err := Name(markdown)
+	if err != nil {
+		return Installed{}, err
+	}
+	target := filepath.Join(InstallDir(path, skillName), "SKILL.md")
+
+	existed := false
+	if _, err := os.Stat(target); err == nil {
+		existed = true
+	} else if !os.IsNotExist(err) {
+		return Installed{}, fmt.Errorf("stat %s: %v", target, err)
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return Installed{}, fmt.Errorf("create directory for %s: %v", target, err)
+	}
+	if err := os.WriteFile(target, []byte(markdown), 0o644); err != nil {
+		return Installed{}, fmt.Errorf("write %s: %v", target, err)
+	}
+
+	display := target
+	if abs, err := filepath.Abs(target); err == nil {
+		display = abs
+	}
+	return Installed{Path: display, Overwrote: existed}, nil
 }

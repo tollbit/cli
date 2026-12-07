@@ -6,13 +6,14 @@ import (
 
 	"github.com/tollbit/cli/internal/agentauth"
 	"github.com/tollbit/cli/internal/client/analytics"
+	"github.com/tollbit/cli/internal/client/foundry/mock"
 	"github.com/tollbit/cli/internal/configuration"
 	"github.com/tollbit/cli/internal/tokens/agent"
 )
 
 func TestNewExposesConfigAndBuildsClients(t *testing.T) {
 	config := testConfig(t)
-	app, err := New(config)
+	app, err := New(config, withProcess(NewProcess(config)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,6 +27,9 @@ func TestNewExposesConfigAndBuildsClients(t *testing.T) {
 	if _, err := app.Tollbit(); err != nil {
 		t.Fatalf("expected tollbit client: %v", err)
 	}
+	if _, err := app.Foundry(); err != nil {
+		t.Fatalf("expected foundry client: %v", err)
+	}
 	if _, err := app.OBOAuthorizer(); err != nil {
 		t.Fatalf("expected OBO authorizer: %v", err)
 	}
@@ -34,6 +38,22 @@ func TestNewExposesConfigAndBuildsClients(t *testing.T) {
 	}
 	if app.Config().App.Name != "test-cli" {
 		t.Fatalf("expected app name test-cli, got %q", app.Config().App.Name)
+	}
+}
+
+func TestNewUsesInjectedFoundry(t *testing.T) {
+	fake := &mock.Client{}
+	application, err := New(testConfig(t), OverrideDependencies(Dependencies{Foundry: fake}))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	foundryClient, err := application.Foundry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if foundryClient != fake {
+		t.Fatal("expected injected foundry client")
 	}
 }
 

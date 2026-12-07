@@ -1,0 +1,31 @@
+{
+  "openapi": "3.1.0",
+  "info": {"title": "better-search", "version": "0.1.0"},
+  "paths": {
+    "/search": {
+      "post": {
+        "operationId": "search",
+        "summary": "Site-scoped web search",
+        "x-tollbit": {
+          "price": {"priceMicros": 1000, "currency": "USD"}
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["query"],
+                "properties": {
+                  "query": {"type": "string"},
+                  "count": {"type": "integer", "minimum": 1, "maximum": 20}
+                }
+              }
+            }
+          }
+        },
+        "responses": {"200": {"description": "ok"}}
+      }
+    }
+  }
+}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -56,7 +57,7 @@ func newInstallEnv(t *testing.T, release selfinstalltest.Release, policy version
 	config.Update.ReleaseBaseURLs = []string{server.URL}
 
 	out := new(bytes.Buffer)
-	handler := NewHandler(out)
+	handler := NewHandler(func() io.Writer { return out })
 	handler.current = runningVersion
 	handler.executable = exe
 	return installEnv{config: config, policy: policy, handler: handler, out: out, exe: exe, release: server}

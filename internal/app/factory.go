@@ -1,8 +1,6 @@
 package app
 
 import (
-	"io"
-
 	"github.com/tollbit/cli/internal/configuration"
 )
 
@@ -11,17 +9,16 @@ type Option func(*options)
 type Factory struct {
 	Config configuration.Config
 	// Process is the run's shared state, handed to every App the factory
-	// builds. Nil means no update check and no update notices.
+	// builds.
 	Process *Process
 	Options []Option
 }
 
-// NewFactory returns the run's Factory, with a new Process whose update
-// notices go to stderr.
-func NewFactory(config configuration.Config, stderr io.Writer, opts ...Option) Factory {
+// NewFactory returns the run's Factory, with a new Process.
+func NewFactory(config configuration.Config, opts ...Option) Factory {
 	return Factory{
 		Config:  config,
-		Process: NewProcess(config, stderr),
+		Process: NewProcess(config),
 		Options: opts,
 	}
 }

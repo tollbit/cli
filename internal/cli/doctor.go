@@ -96,12 +96,13 @@ var doctorGroupTitles = []struct{ key, title, note string }{
 		"(for example ~/.claude/skills). If the skill came from the TollBit plugin, update the plugin instead."},
 }
 
-// doctorSkills lists the bundled skills by the name in their frontmatter.
-// Each renders with this CLI's version.
+// doctorSkills lists every bundled skill by the name in its frontmatter. Each
+// renders with this CLI's version.
 func doctorSkills() ([]doctor.Skill, error) {
-	var skills []doctor.Skill
-	for _, flag := range []string{"cli", "analytics"} {
-		markdown, err := bundledSkillMarkdown(flag)
+	dirs := skill.Names()
+	skills := make([]doctor.Skill, 0, len(dirs))
+	for _, dir := range dirs {
+		markdown, err := skill.Markdown(dir)
 		if err != nil {
 			return nil, err
 		}
@@ -112,7 +113,7 @@ func doctorSkills() ([]doctor.Skill, error) {
 		skills = append(skills, doctor.Skill{
 			Name:      name,
 			Version:   version.Version,
-			GuideName: flag,
+			GuideName: skill.Value(dir),
 		})
 	}
 	return skills, nil

@@ -37,7 +37,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	factory := app.NewFactory(config, os.Stderr)
+	factory := app.NewFactory(config)
 	rootCmd := cli.NewCommandTree(factory)
 	rootCmd.SetArgs(os.Args[1:])
 	rootCmd.SetIn(os.Stdin)

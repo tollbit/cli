@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 
@@ -29,7 +30,7 @@ func newTestHandler(t *testing.T) (*Handler, *bytes.Buffer) {
 	t.Helper()
 	t.Setenv(installmethod.EnvVar, string(installmethod.MethodNPM))
 	out := new(bytes.Buffer)
-	return NewHandler(out), out
+	return NewHandler(func() io.Writer { return out }), out
 }
 
 func TestHandleVersionPolicyBelowMinimumReturnsRequiredError(t *testing.T) {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 )
 
 type ErrorCode string
@@ -40,7 +41,12 @@ const (
 	// operation needs. When accepting terms grants it, the problem carries a
 	// "terms_url" to accept them at.
 	ErrorCodeEntitlementRequired ErrorCode = "entitlement_required"
+	// ErrorCodeFunctionArchived means the agent function is archived and must
+	// be unarchived before it can change.
+	ErrorCodeFunctionArchived ErrorCode = "function_archived"
 )
+
+const liveVersionProperty = "liveVersion"
 
 // Problem is the CLI-local representation of the ProblemJSON shape returned by
 // TollBit services. It intentionally mirrors the wire format without importing
@@ -135,6 +141,21 @@ func (p Problem) IsCLIUpdateRequired() bool {
 // entitlement_required error code.
 func (p Problem) IsEntitlementRequired() bool {
 	return p.Code != nil && *p.Code == ErrorCodeEntitlementRequired
+}
+
+// IsFunctionArchived reports whether the problem has the function_archived
+// error code.
+func (p Problem) IsFunctionArchived() bool {
+	return p.Code != nil && *p.Code == ErrorCodeFunctionArchived
+}
+
+// LiveVersion returns the function's live version when the problem refuses a
+// mint for another version.
+func (p Problem) LiveVersion() (string, bool) {
+	if p.Status != http.StatusConflict {
+		return "", false
+	}
+	return p.StringProperty(liveVersionProperty)
 }
 
 // StringProperty returns a top-level additional property as a string.

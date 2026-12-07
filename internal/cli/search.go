@@ -7,7 +7,9 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/tollbit/cli/internal/app"
+	"github.com/tollbit/cli/internal/client/foundry"
 	"github.com/tollbit/cli/internal/client/tollbit"
+	"github.com/tollbit/cli/internal/connect"
 	"github.com/tollbit/cli/internal/credentials/agenttoken"
 	"github.com/tollbit/cli/internal/tokens/agent"
 )
@@ -18,12 +20,17 @@ const (
 	searchDefaultSize   = 10
 )
 
-const searchLongHelp = `Search content on the TollBit network.
+const searchLongHelp = `Search content and agent functions on the TollBit network.
 
 Results show access type: Programmatic (licensable via the CLI now) or
 Enterprise (reach out to TollBit for access). Use --programmatic-only to
 limit results to Programmatic content. Without it, search spans the full
-catalog of discoverable content.`
+catalog of discoverable content.
+
+After the content results, search lists related agent functions from any
+property, each with a "tollbit connect <property> <function> --help" hint
+to see its operations and per-call prices. With --json, they are under
+"functions".`
 
 type searchOptions struct {
 	size             int
@@ -39,7 +46,7 @@ func NewSearchCommand(factory app.Factory) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   `search "query"`,
-		Short: "Search content on the TollBit network",
+		Short: "Search content and agent functions on the TollBit network",
 		Long:  searchLongHelp,
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) != 1 {
@@ -124,6 +131,10 @@ func runSearch(cmd *cobra.Command, factory app.Factory, opts searchOptions, quer
 		return RuntimeError(fmt.Errorf("error searching: %w", err))
 	}
 
+	if resp.Functions != nil {
+		_ = connect.SeedCatalogFromSearch(cmd.Context(), app.Config().Credentials.StorageDir, *resp.Functions)
+	}
+
 	if opts.asJSON {
 		return RuntimeError(writeJSON(cmd.OutOrStdout(), resp))
 	}
@@ -146,7 +157,7 @@ func splitCommaSeparated(value string) []string {
 
 func printSearchResults(stdout, stderr io.Writer, resp tollbit.PagedSearchResultResponse) {
 	if len(resp.Items) == 0 {
-		fmt.Fprintln(stdout, "No results.")
+		fmt.Fprintln(stdout, "No content results.")
 	} else {
 		for i, item := range resp.Items {
 			fmt.Fprintf(stdout, "%d. %s\n", i+1, item.Title)
@@ -155,11 +166,42 @@ func printSearchResults(stdout, stderr io.Writer, resp tollbit.PagedSearchResult
 			fmt.Fprintf(stdout, "   %s\n", formatAvailabilityLabels(item.Availability))
 		}
 	}
+	printSearchFunctions(stdout, resp.Functions)
 	if next := strings.TrimSpace(resp.NextToken); next != "" {
 		fmt.Fprintf(stdout, "\nMore results available. Pass --next-token %q to continue.\n", next)
 	}
 	if len(resp.Items) > 0 {
 		printLeadingCommand(stderr, "To get pricing: tollbit content pricing <url>[,<url>...]")
+	}
+}
+
+func printSearchFunctions(stdout io.Writer, functions *[]foundry.AgentFunctionItem) {
+	if functions == nil {
+		return
+	}
+	type printableFn struct {
+		fn       foundry.AgentFunctionItem
+		property string
+	}
+	printable := make([]printableFn, 0, len(*functions))
+	for _, fn := range *functions {
+		property, err := foundry.ParsePropertyHost(fn.Property)
+		if err != nil {
+			continue
+		}
+		printable = append(printable, printableFn{fn: fn, property: property})
+	}
+	if len(printable) == 0 {
+		fmt.Fprintln(stdout, "\nNo agent functions found.")
+		return
+	}
+	fmt.Fprintln(stdout, "\nRelated agent functions:")
+	for i, item := range printable {
+		fmt.Fprintf(stdout, "%d. %s [%s] @ %s\n", i+1, item.fn.Name, item.fn.FunctionSlug, item.property)
+		if desc := strings.TrimSpace(item.fn.Description); desc != "" {
+			fmt.Fprintf(stdout, "   %s\n", desc)
+		}
+		fmt.Fprintf(stdout, "   tollbit connect %s %s --help\n", item.property, item.fn.FunctionSlug)
 	}
 }
 

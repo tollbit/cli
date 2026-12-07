@@ -13,6 +13,7 @@ import (
 type (
 	configFlagOptions struct {
 		authBaseURL                       string
+		foundryBaseURL                    string
 		gatewayBaseURL                    string
 		endUserProximity                  string
 		runtimeStateDir                   string
@@ -132,6 +133,17 @@ var (
 		// ),
 		// Removing from active flags for now
 		// stringFlag(
+		// 	"foundry-base-url",
+		// 	"foundry.base_url",
+		// 	"Foundry API base URL",
+		// 	func(opts *configFlagOptions) string { return opts.foundryBaseURL },
+		// 	func(overrides *configuration.OverrideOptions, value *string) {
+		// 		overrides.FoundryBaseURL = value
+		// 	},
+		// 	false,
+		// ),
+		// Removing from active flags for now
+		// stringFlag(
 		// 	"gateway-base-url",
 		// 	"gateway.base_url",
 		// 	"Gateway API base URL",
@@ -160,6 +172,7 @@ var (
 func newConfigFlagOptions(config configuration.Config) *configFlagOptions {
 	return &configFlagOptions{
 		authBaseURL:                       config.Auth.BaseURL,
+		foundryBaseURL:                    config.Foundry.BaseURL,
 		gatewayBaseURL:                    config.Gateway.BaseURL,
 		endUserProximity:                  config.Runtime.EndUserProximity,
 		runtimeStateDir:                   config.Runtime.StateDir,
@@ -308,4 +321,27 @@ func changedStr(flags *pflag.FlagSet, name string) (*string, error) {
 	}
 	value = strings.TrimSpace(value)
 	return &value, nil
+}
+
+// IsConfigFlag reports whether name is an active global config flag in this
+// build. `tollbit connect` parses its own arguments and uses it to accept
+// global config flags before PROPERTY.
+func IsConfigFlag(name string) bool {
+	for _, flag := range configFlags {
+		if flag.name == name {
+			return configuration.IsConfigurable(flag.path)
+		}
+	}
+	return false
+}
+
+// ConfigFlagTakesValue reports whether the active global config flag name
+// expects a value argument (false for boolean flags).
+func ConfigFlagTakesValue(name string) bool {
+	for _, flag := range configFlags {
+		if flag.name == name && configuration.IsConfigurable(flag.path) {
+			return flag.takesValue
+		}
+	}
+	return false
 }

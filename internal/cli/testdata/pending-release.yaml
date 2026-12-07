@@ -1,0 +1,45 @@
+openapi: 3.1.0
+info:
+  title: Example Search
+  version: 2.0.0
+servers:
+  - url: SERVER_URL
+paths:
+  /health:
+    get:
+      operationId: health
+      responses:
+        "200":
+          description: OK
+  /status:
+    get:
+      operationId: getStatus
+      summary: Check a job
+      x-tollbit:
+        price:
+          priceMicros: 0
+          currency: USD
+      responses:
+        "200":
+          description: OK
+  /search:
+    get:
+      operationId: searchDocs
+      summary: Search documents
+      parameters:
+        - in: query
+          name: query
+          required: true
+          schema:
+            type: string
+        - in: query
+          name: user-agent
+          schema:
+            type: string
+      x-tollbit:
+        price:
+          priceMicros: 100000
+          currency: USD
+      responses:
+        "200":
+          description: OK

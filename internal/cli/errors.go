@@ -70,12 +70,29 @@ func RenderError(err error) string {
 			return installmethod.RequiredInstructions(installmethod.Detect(), minimum, latest)
 		case problem.IsEntitlementRequired():
 			return renderEntitlementRequired(err, problem)
+		case problem.IsFunctionArchived():
+			return renderFunctionArchived(err, problem)
+		}
+		if version, _ := problem.StringProperty("pendingVersion"); version != "" {
+			lifecycle, _ := problem.StringProperty("pendingLifecycle")
+			return err.Error() + "\nPending version: " + pendingVersionLabel(version, lifecycle)
 		}
 	}
 	if suggestsDoctor(err) {
 		return err.Error() + "\n" + doctorHint
 	}
 	return err.Error()
+}
+
+// renderFunctionArchived names the command that unarchives the function. The
+// server's detail already says to unarchive it; unarchiving is the owner's
+// call because it doesn't bring back the stakes the archive removed.
+func renderFunctionArchived(err error, problem problemjson.Problem) string {
+	slug, _ := problem.StringProperty("slug")
+	if slug == "" {
+		slug = "<slug>"
+	}
+	return err.Error() + "\nCheck with the user before unarchiving: tollbit dev functions unarchive " + slug
 }
 
 const doctorHint = "Run `tollbit doctor` to check this machine's network, proxy and directories."

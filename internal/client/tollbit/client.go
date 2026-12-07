@@ -1,26 +1,24 @@
 package tollbit
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
-	"time"
 
-	"github.com/rs/zerolog"
-	"github.com/tollbit/cli/internal/client"
-	"github.com/tollbit/cli/internal/errorsx"
+	"github.com/tollbit/cli/internal/client/foundry"
+	"github.com/tollbit/cli/internal/client/httpx"
 	"github.com/tollbit/cli/internal/tokens/agent"
 )
 
 type (
 	Config struct {
 		BaseURL string
+		// HandleVersionUpgradeNotice receives the newest released CLI
+		// version whenever a successful response says this CLI is outdated.
+		HandleVersionUpgradeNotice func(latest string)
 	}
 
 	Client interface {
@@ -32,8 +30,7 @@ type (
 	}
 
 	apiClient struct {
-		baseURL *url.URL
-		http    *http.Client
+		http *httpx.Client
 	}
 
 	SearchParams struct {
@@ -46,8 +43,9 @@ type (
 	}
 
 	PagedSearchResultResponse struct {
-		NextToken string         `json:"nextToken"`
-		Items     []SearchResult `json:"items"`
+		NextToken string                       `json:"nextToken"`
+		Items     []SearchResult               `json:"items"`
+		Functions *[]foundry.AgentFunctionItem `json:"functions,omitempty"`
 	}
 
 	SearchResult struct {
@@ -150,25 +148,18 @@ type (
 	SubmitFeedbackResponse struct {
 		Accepted bool `json:"accepted"`
 	}
-
-	requestOption func(*http.Request)
 )
 
-// NewClient sends requests through transport (http.DefaultTransport when nil),
-// so callers can observe every response without the client knowing.
-func NewClient(cfg Config, transport http.RoundTripper) (Client, error) {
+func NewClient(cfg Config) (Client, error) {
 	cfg.Normalize()
 	if strings.TrimSpace(cfg.BaseURL) == "" {
 		return nil, errors.New("gateway base URL is required")
 	}
-	parsed, err := url.Parse(cfg.BaseURL)
+	httpClient, err := httpx.New(cfg.BaseURL, httpx.WithLatestVersion(cfg.HandleVersionUpgradeNotice))
 	if err != nil {
 		return nil, err
 	}
-	return &apiClient{
-		baseURL: parsed,
-		http:    client.New(30*time.Second, transport),
-	}, nil
+	return &apiClient{http: httpClient}, nil
 }
 
 func (c *Config) Normalize() {
@@ -185,6 +176,7 @@ func (c *apiClient) Search(ctx context.Context, params SearchParams, token agent
 	}
 
 	q := url.Values{"q": {query}}
+	q.Set("includeFunctions", "true")
 	if params.Size > 0 {
 		q.Set("size", strconv.Itoa(params.Size))
 	}
@@ -198,10 +190,10 @@ func (c *apiClient) Search(ctx context.Context, params SearchParams, token agent
 		q.Set("readyToLicense", strconv.FormatBool(params.ProgrammaticOnly))
 	}
 
-	u := c.resolve("/agents/v1/search")
+	u := c.http.Resolve("/agents/v1/search")
 	u.RawQuery = q.Encode()
 	var out PagedSearchResultResponse
-	return out, c.doJSON(ctx, http.MethodGet, u.String(), nil, &out, withBearerToken(token.RawToken))
+	return out, c.http.DoJSON(ctx, http.MethodGet, u.String(), nil, &out, httpx.WithBearerToken(token.RawToken))
 }
 
 func (c *apiClient) BatchGetRates(ctx context.Context, urls []string, token agent.Token) ([]BatchRateResponseV2, error) {
@@ -212,10 +204,10 @@ func (c *apiClient) BatchGetRates(ctx context.Context, urls []string, token agen
 		return nil, err
 	}
 
-	u := c.resolve("/agents/v1/rates/batch")
+	u := c.http.Resolve("/agents/v1/rates/batch")
 	var out []BatchRateResponseV2
-	return out, c.doJSON(ctx, http.MethodPost, u.String(), BatchGetRateRequest{URLs: urls}, &out,
-		withBearerToken(token.RawToken),
+	return out, c.http.DoJSON(ctx, http.MethodPost, u.String(), BatchGetRateRequest{URLs: urls}, &out,
+		httpx.WithBearerToken(token.RawToken),
 	)
 }
 
@@ -227,10 +219,10 @@ func (c *apiClient) CreateContentAccessToken(ctx context.Context, req CreateCont
 		return CreateContentAccessTokenResponse{}, errors.New("content URL is required")
 	}
 
-	u := c.resolve("/agents/v1/tokens/content")
+	u := c.http.Resolve("/agents/v1/tokens/content")
 	var out CreateContentAccessTokenResponse
-	return out, c.doJSON(ctx, http.MethodPost, u.String(), req, &out,
-		withBearerToken(token.RawToken),
+	return out, c.http.DoJSON(ctx, http.MethodPost, u.String(), req, &out,
+		httpx.WithBearerToken(token.RawToken),
 	)
 }
 
@@ -247,13 +239,13 @@ func (c *apiClient) GetContent(ctx context.Context, articleURL, contentToken, us
 		return GetContentResponse{}, err
 	}
 
-	u := c.resolve("/agents/v1/content/" + escapeContentResourcePath(resourcePath))
+	u := c.http.Resolve("/agents/v1/content/" + escapeContentResourcePath(resourcePath))
 	if parsed, err := url.Parse(strings.TrimSpace(articleURL)); err == nil && parsed.RawQuery != "" {
 		u.RawQuery = parsed.RawQuery
 	}
 	var out GetContentResponse
-	return out, c.doJSON(ctx, http.MethodGet, u.String(), nil, &out,
-		withBearerToken(token.RawToken),
+	return out, c.http.DoJSON(ctx, http.MethodGet, u.String(), nil, &out,
+		httpx.WithBearerToken(token.RawToken),
 		withTollbitToken(contentToken),
 		withTollbitUserAgent(userAgent),
 	)
@@ -277,9 +269,9 @@ func (c *apiClient) SubmitFeedback(ctx context.Context, req SubmitFeedbackReques
 		return SubmitFeedbackResponse{}, errors.New("rating must be between 1 and 5")
 	}
 
-	u := c.resolve("/agents/v1/feedback")
+	u := c.http.Resolve("/agents/v1/feedback")
 	var out SubmitFeedbackResponse
-	return out, c.doJSON(ctx, http.MethodPost, u.String(), req, &out, withBearerToken(token.RawToken))
+	return out, c.http.DoJSON(ctx, http.MethodPost, u.String(), req, &out, httpx.WithBearerToken(token.RawToken))
 }
 
 func contentResourcePath(articleURL string) (string, error) {
@@ -319,13 +311,7 @@ func requireAgentToken(token agent.Token) error {
 	return token.Validate()
 }
 
-func withBearerToken(token string) requestOption {
-	return func(req *http.Request) {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-}
-
-func withTollbitUserAgent(userAgent string) requestOption {
+func withTollbitUserAgent(userAgent string) httpx.RequestOption {
 	return func(req *http.Request) {
 		if ua := strings.TrimSpace(userAgent); ua != "" {
 			req.Header.Set("Tollbit-User-Agent", ua)
@@ -333,103 +319,8 @@ func withTollbitUserAgent(userAgent string) requestOption {
 	}
 }
 
-func withTollbitToken(token string) requestOption {
+func withTollbitToken(token string) httpx.RequestOption {
 	return func(req *http.Request) {
 		req.Header.Set("Tollbit-Token", token)
 	}
-}
-
-func (c *apiClient) doJSON(ctx context.Context, method, rawURL string, body any, out any, opts ...requestOption) error {
-	bodyBytes, err := encodeBody(body)
-	if err != nil {
-		return err
-	}
-	var reader io.Reader
-	if bodyBytes != nil {
-		reader = bytes.NewReader(bodyBytes)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, rawURL, reader)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Accept", "application/json")
-	if bodyBytes != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	for _, opt := range opts {
-		opt(req)
-	}
-	logRequest(ctx, req, bodyBytes)
-
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-
-	respBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return err
-	}
-	logResponse(ctx, resp)
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return errorsx.ParseResponseError(ctx, resp.Status, resp.StatusCode, resp.Header, respBody)
-	}
-	if out == nil {
-		return nil
-	}
-	return json.Unmarshal(respBody, out)
-}
-
-func encodeBody(body any) ([]byte, error) {
-	if body == nil {
-		return nil, nil
-	}
-	buf := new(bytes.Buffer)
-	if err := json.NewEncoder(buf).Encode(body); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
-
-func (c *apiClient) resolve(p string) *url.URL {
-	u := *c.baseURL
-	u.Path = strings.TrimRight(c.baseURL.Path, "/") + p
-	return &u
-}
-
-func logRequest(ctx context.Context, req *http.Request, body []byte) {
-	e := zerolog.Ctx(ctx).Debug().
-		Str("method", req.Method).
-		Str("url", req.URL.String()).
-		Str("accept", req.Header.Get("Accept")).
-		Str("content_type", req.Header.Get("Content-Type"))
-	if token := req.Header.Get("Authorization"); token != "" {
-		e = e.Str("authorization", redactSecret(token))
-	}
-	if token := req.Header.Get("Tollbit-Token"); token != "" {
-		e = e.Str("tollbit_token", redactSecret(token))
-	}
-	if ua := req.Header.Get("Tollbit-User-Agent"); ua != "" {
-		e = e.Str("tollbit_user_agent", ua)
-	}
-	if len(body) > 0 {
-		e = e.Str("request_body", strings.TrimSpace(string(body)))
-	}
-	e.Msg("tollbit request")
-}
-
-func logResponse(ctx context.Context, resp *http.Response) {
-	zerolog.Ctx(ctx).Debug().
-		Int("status_code", resp.StatusCode).
-		Str("status", resp.Status).
-		Msg("tollbit response")
-}
-
-func redactSecret(value string) string {
-	if len(value) <= 10 {
-		return value
-	}
-	return value[:6] + "..." + value[len(value)-4:]
 }

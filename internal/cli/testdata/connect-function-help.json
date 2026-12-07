@@ -1,0 +1,15 @@
+{
+  "openapi": "3.0.0",
+  "info": {"title": "Better Search", "version": "1.0.0"},
+  "paths": {
+    "/search": {
+      "post": {
+        "operationId": "searchArticles",
+        "summary": "Search articles",
+        "x-guidance": "Describe what you need.",
+        "x-tollbit": {"price": {"priceMicros": 500, "currency": "USD"}},
+        "responses": {"200": {"description": "ok"}}
+      }
+    }
+  }
+}

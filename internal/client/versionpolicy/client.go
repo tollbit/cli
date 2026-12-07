@@ -5,24 +5,17 @@ package versionpolicy
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
-	"github.com/rs/zerolog"
-	"github.com/tollbit/cli/internal/client"
-	"github.com/tollbit/cli/internal/errorsx"
+	"github.com/tollbit/cli/internal/client/httpx"
 )
 
 const (
 	policyPath = "/cli/v1/version-policy"
 
-	// requestTimeout is short because the check runs before every command and
-	// must never hold one up for long.
 	requestTimeout = 5 * time.Second
 )
 
@@ -44,8 +37,7 @@ type (
 	}
 
 	apiClient struct {
-		baseURL *url.URL
-		http    *http.Client
+		http *httpx.Client
 	}
 )
 
@@ -54,47 +46,18 @@ func NewClient(cfg Config) (Client, error) {
 	if baseURL == "" {
 		return nil, errors.New("foundry base URL is required")
 	}
-	parsed, err := url.Parse(baseURL)
+	httpClient, err := httpx.New(baseURL)
 	if err != nil {
 		return nil, err
 	}
-	return &apiClient{
-		baseURL: parsed,
-		http:    client.New(requestTimeout, nil),
-	}, nil
+	return &apiClient{http: httpClient}, nil
 }
 
 func (c *apiClient) Get(ctx context.Context) (Policy, error) {
-	u := *c.baseURL
-	u.Path = strings.TrimRight(c.baseURL.Path, "/") + policyPath
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
-	if err != nil {
-		return Policy{}, err
-	}
-	req.Header.Set("Accept", "application/json")
-	zerolog.Ctx(ctx).Debug().
-		Str("method", req.Method).
-		Str("url", req.URL.String()).
-		Msg("version policy request")
-
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return Policy{}, err
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return Policy{}, err
-	}
-	zerolog.Ctx(ctx).Debug().
-		Int("status_code", resp.StatusCode).
-		Msg("version policy response")
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return Policy{}, errorsx.ParseResponseError(ctx, resp.Status, resp.StatusCode, resp.Header, body)
-	}
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
 	var policy Policy
-	if err := json.Unmarshal(body, &policy); err != nil {
+	if err := c.http.DoJSON(ctx, http.MethodGet, c.http.Resolve(policyPath).String(), nil, &policy); err != nil {
 		return Policy{}, err
 	}
 	policy.Minimum = strings.TrimSpace(policy.Minimum)

@@ -1,0 +1,94 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Parameter help fixture",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/search/{market}": {
+      "post": {
+        "operationId": "searchVehicles",
+        "x-tollbit": {
+          "price": {
+            "priceMicros": 0,
+            "currency": "USD"
+          }
+        },
+        "parameters": [
+          {
+            "name": "market",
+            "in": "path",
+            "required": true,
+            "description": "Market to search.",
+            "schema": {
+              "type": "string",
+              "description": "Lower priority schema description."
+            }
+          },
+          {
+            "name": "bodyStyle",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "description": "Published vehicle body style.",
+              "enum": [
+                "sedan",
+                "suv"
+              ],
+              "default": "suv"
+            }
+          },
+          {
+            "name": "maxPrice",
+            "in": "query",
+            "schema": {
+              "type": "number",
+              "description": "Maximum advertised price in USD."
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "query"
+                ],
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "description": "Short model name."
+                  },
+                  "includeSold": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Include unavailable stock."
+                  },
+                  "offset": {
+                    "type": "integer",
+                    "default": 0
+                  },
+                  "sortOrder": {
+                    "type": "string",
+                    "enum": [
+                      "price-asc",
+                      "distance-asc"
+                    ],
+                    "description": "Result ordering."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Search results"
+          }
+        }
+      }
+    }
+  }
+}

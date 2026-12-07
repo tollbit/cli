@@ -25,7 +25,7 @@ func TestConfigNormalize(t *testing.T) {
 }
 
 func TestNewClientRequiresBaseURL(t *testing.T) {
-	_, err := NewClient(Config{}, nil)
+	_, err := NewClient(Config{})
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -55,6 +55,9 @@ func TestSearch(t *testing.T) {
 		if r.URL.Query().Get("readyToLicense") != "true" {
 			t.Fatalf("unexpected readyToLicense: %q", r.URL.Query().Get("readyToLicense"))
 		}
+		if r.URL.Query().Get("includeFunctions") != "true" {
+			t.Fatalf("unexpected includeFunctions: %q", r.URL.Query().Get("includeFunctions"))
+		}
 		if r.Header.Get("Authorization") != "Bearer "+token.RawToken {
 			t.Fatalf("unexpected authorization: %q", r.Header.Get("Authorization"))
 		}
@@ -74,7 +77,7 @@ func TestSearch(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c, err := NewClient(Config{BaseURL: srv.URL}, nil)
+	c, err := NewClient(Config{BaseURL: srv.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,8 +100,49 @@ func TestSearch(t *testing.T) {
 	}
 }
 
+func TestSearchDecodesFunctionsWithProperty(t *testing.T) {
+	token := validAgentToken(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{
+			"nextToken": "",
+			"items": [],
+			"functions": [{
+				"name": "Convert HTML",
+				"description": "Converts HTML to plain text",
+				"version": "1.0.0",
+				"partnerSlug": "acme",
+				"functionSlug": "convert",
+				"property": "example.com",
+				"baseUrl": "https://api.example.com",
+				"openapiSpecPath": "/openapi.yaml",
+				"skillPath": "/skill"
+			}]
+		}`))
+	}))
+	defer srv.Close()
+
+	c, err := NewClient(Config{BaseURL: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := c.Search(context.Background(), SearchParams{Query: "convert"}, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Functions == nil || len(*resp.Functions) != 1 {
+		t.Fatalf("unexpected functions: %#v", resp.Functions)
+	}
+	fn := (*resp.Functions)[0]
+	if fn.Name != "Convert HTML" || fn.FunctionSlug != "convert" || fn.Property != "example.com" {
+		t.Fatalf("unexpected function item: %#v", fn)
+	}
+	if fn.BaseURL != "https://api.example.com" || fn.PartnerSlug != "acme" {
+		t.Fatalf("unexpected function fields: %#v", fn)
+	}
+}
+
 func TestSearchRequiresQuery(t *testing.T) {
-	c, err := NewClient(Config{BaseURL: "https://gateway.example.com"}, nil)
+	c, err := NewClient(Config{BaseURL: "https://gateway.example.com"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +185,7 @@ func TestBatchGetRates(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c, err := NewClient(Config{BaseURL: srv.URL}, nil)
+	c, err := NewClient(Config{BaseURL: srv.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +202,7 @@ func TestBatchGetRates(t *testing.T) {
 }
 
 func TestBatchGetRatesRequiresURLs(t *testing.T) {
-	c, err := NewClient(Config{BaseURL: "https://gateway.example.com"}, nil)
+	c, err := NewClient(Config{BaseURL: "https://gateway.example.com"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +225,7 @@ func TestSearchReturnsProblemJSONError(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c, err := NewClient(Config{BaseURL: srv.URL}, nil)
+	c, err := NewClient(Config{BaseURL: srv.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +285,7 @@ func TestCreateContentAccessToken(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c, err := NewClient(Config{BaseURL: srv.URL}, nil)
+	c, err := NewClient(Config{BaseURL: srv.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +320,7 @@ func TestCreateContentAccessTokenOmitsUserAgent(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c, err := NewClient(Config{BaseURL: srv.URL}, nil)
+	c, err := NewClient(Config{BaseURL: srv.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -322,7 +366,7 @@ func TestGetContent(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c, err := NewClient(Config{BaseURL: srv.URL}, nil)
+	c, err := NewClient(Config{BaseURL: srv.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,7 +389,7 @@ func TestGetContentStripsTrailingSlash(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c, err := NewClient(Config{BaseURL: srv.URL}, nil)
+	c, err := NewClient(Config{BaseURL: srv.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -365,7 +409,7 @@ func TestGetContentOmitsTollbitUserAgent(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c, err := NewClient(Config{BaseURL: srv.URL}, nil)
+	c, err := NewClient(Config{BaseURL: srv.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -376,7 +420,7 @@ func TestGetContentOmitsTollbitUserAgent(t *testing.T) {
 }
 
 func TestGetContentRequiresAgentToken(t *testing.T) {
-	c, err := NewClient(Config{BaseURL: "https://gateway.example.com"}, nil)
+	c, err := NewClient(Config{BaseURL: "https://gateway.example.com"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -423,7 +467,7 @@ func TestSubmitFeedback(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c, err := NewClient(Config{BaseURL: srv.URL}, nil)
+	c, err := NewClient(Config{BaseURL: srv.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -442,7 +486,7 @@ func TestSubmitFeedback(t *testing.T) {
 }
 
 func TestSubmitFeedbackRequiresMessage(t *testing.T) {
-	c, err := NewClient(Config{BaseURL: "https://gateway.example.com"}, nil)
+	c, err := NewClient(Config{BaseURL: "https://gateway.example.com"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -453,7 +497,7 @@ func TestSubmitFeedbackRequiresMessage(t *testing.T) {
 }
 
 func TestSubmitFeedbackRejectsInvalidRating(t *testing.T) {
-	c, err := NewClient(Config{BaseURL: "https://gateway.example.com"}, nil)
+	c, err := NewClient(Config{BaseURL: "https://gateway.example.com"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -481,7 +525,7 @@ func TestClientVersionHeaderSent(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c, err := NewClient(Config{BaseURL: srv.URL}, nil)
+	c, err := NewClient(Config{BaseURL: srv.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -507,7 +551,7 @@ func TestUpdateRequiredBlocksWithProblemJSON(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c, err := NewClient(Config{BaseURL: srv.URL}, nil)
+	c, err := NewClient(Config{BaseURL: srv.URL})
 	if err != nil {
 		t.Fatal(err)
 	}

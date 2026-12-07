@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-07
+
+### Added
+
+- Agent functions: APIs that properties offer to agents, paid per call.
+  `tollbit functions --property <host>` browses a property's functions, or
+  searches them when given an intent. `tollbit connect <property> <function>`
+  calls one, minting a TollBit auth token for paid calls; with only a property
+  it opens an interactive session.
+- `tollbit search` lists related agent functions from any property after the
+  content results. `--json` output has a new `functions` key.
+- `tollbit dev functions` builds and publishes agent functions: create a
+  function, draft and update versions, submit them for automated checks and
+  TollBit review, release a verified version, and stake it on properties your
+  organization owns. Stakes can be paused, and functions archived.
+  `scaffold-info` prints what a function's service needs, including
+  `TOLLBIT_AUTH_TOKEN_REDEEM_URL` with `--env`.
+- `tollbit guide --skill function-dev` prints, or installs with `--install`, a
+  skill for building agent functions. `tollbit doctor` reports it with the
+  other bundled skills.
+- A prompt for any agent, `prompts/create-agent-function.md`, that guides a
+  user from an idea to a live agent function. Each release publishes it at
+  `https://tollbit.com/.agents/cli/prompts/create-agent-function.md`.
+
+### Changed
+
+- The `cli` skill covers finding and calling agent functions.
+
+### Removed
+
+- `tollbit guide --skill` no longer accepts `consumer` or an empty value. Use
+  `cli`, or leave out `--skill`.
+
 ## [0.5.5] - 2026-11-18
 
 ### Changed
