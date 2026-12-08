@@ -1,6 +1,6 @@
 ---
 name: tollbit-agent-function-dev
-version: 0.6.0
+version: 0.6.1
 description: Explain, build, release and operate TollBit agent functions. Trigger when the user asks what agent functions are, or wants to build or change an agent function service, its OpenAPI document, its TollBit auth token handling or its skill document, release a first version or ship a new one, put a function on a site, pause, unstake or archive it, or find out why agents can't see or call it.
 ---
 

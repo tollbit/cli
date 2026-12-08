@@ -1,6 +1,6 @@
 ---
 name: tollbit-cli
-version: 0.6.0
+version: 0.6.1
 description: Search for news and articles and ground answers in licensed publisher content on the TollBit network, and discover and call agent functions at publisher properties. Use whenever the user wants to find news, articles, reporting, or sources on a topic or current event — searches the catalog, then prices and fetches full article content (paid) with the tollbit CLI — or wants to browse or invoke a TollBit agent function at a property with `tollbit connect` (paid per call).
 ---
 

@@ -11,6 +11,11 @@ import (
 	"github.com/tollbit/cli/internal/credentials/agenttoken"
 )
 
+const (
+	noFunctionsAvailableFormat = "No functions are currently available at %s.\n"
+	noFunctionsMatchedFormat   = "No functions matched. Browse this property's functions with: tollbit functions --property %s\n"
+)
+
 type listFnsOptions struct {
 	property string
 	limit    int
@@ -95,6 +100,14 @@ func runListFns(cmd *cobra.Command, factory app.Factory, opts listFnsOptions, qu
 	}, token)
 	if err != nil {
 		return RuntimeError(fmt.Errorf("error fetching functions: %w", err))
+	}
+	if len(resp.Functions) == 0 {
+		if strings.TrimSpace(query) == "" {
+			fmt.Fprintf(cmd.OutOrStdout(), noFunctionsAvailableFormat, property)
+		} else {
+			fmt.Fprintf(cmd.OutOrStdout(), noFunctionsMatchedFormat, property)
+		}
+		return nil
 	}
 	connect.PrintListFnsResults(cmd.OutOrStdout(), resp, opts.limit)
 	return nil

@@ -41,8 +41,9 @@ func BuildInvokeRequest(baseURL string, cmd *Command, flags ParsedFlags, authTok
 	u.RawQuery = q.Encode()
 
 	hdr := make(http.Header)
-	// Send the token under all three names until every function reads the new
-	// header (DEV-506 drops the two old ones).
+	// x-tollbit-agent-usage-token and x-tollbit-agent-payment-token are deprecated
+	// names for x-tollbit-auth-token. Send all three until every function reads
+	// the new header; DEV-506 drops the two old ones.
 	hdr.Set("x-tollbit-auth-token", authToken)
 	hdr.Set("x-tollbit-agent-usage-token", authToken)
 	hdr.Set("x-tollbit-agent-payment-token", authToken)

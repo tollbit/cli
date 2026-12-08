@@ -268,3 +268,40 @@ func TestRunListFnsHonorsLimit(t *testing.T) {
 		t.Fatalf("expected two results, got %q", stdout.String())
 	}
 }
+
+func TestRunListFnsReportsEmptyResults(t *testing.T) {
+	tests := []struct {
+		name       string
+		args       []string
+		wantStdout string
+	}{
+		{
+			name:       "browse",
+			args:       []string{"functions", "--property", "example.com"},
+			wantStdout: "No functions are currently available at example.com.\n",
+		},
+		{
+			name:       "intent",
+			args:       []string{"functions", "sunrise", "--property", "example.com"},
+			wantStdout: "No functions matched. Browse this property's functions with: tollbit functions --property example.com\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			authSrv, foundrySrv := mockAgentFnServers(t, testAgentJWT(t), foundry.AgentFunctionList{Functions: []foundry.AgentFunctionItem{}}, false)
+			defer authSrv.Close()
+			defer foundrySrv.Close()
+
+			config := testConfigWithServers(t, authSrv.URL, foundrySrv.URL+"/foundry")
+			var stdout, stderr bytes.Buffer
+			code := executeTestCommandWithConfig(config, tt.args, nil, &stdout, &stderr)
+			if code != 0 {
+				t.Fatalf("expected exit code 0, got %d stderr=%q", code, stderr.String())
+			}
+			if stdout.String() != tt.wantStdout {
+				t.Fatalf("expected stdout %q, got %q", tt.wantStdout, stdout.String())
+			}
+		})
+	}
+}

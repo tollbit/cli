@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-08
+
+### Fixed
+
+- `tollbit functions --property <host>` now says when it finds nothing,
+  instead of printing nothing: no functions at the property, or none matching
+  the intent, with the command to browse the property's functions.
+
 ## [0.6.0] - 2026-12-07
 
 ### Added
