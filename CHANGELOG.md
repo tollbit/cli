@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-14
+
+### Security
+
+- Built with kin-openapi v0.154.0, which fixes known vulnerabilities in
+  OpenAPI parsing.
+
 ## [0.6.1] - 2026-12-08
 
 ### Fixed
