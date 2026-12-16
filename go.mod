@@ -34,5 +34,3 @@ require (
 	go.yaml.in/yaml/v4 v4.0.0 // indirect
 	golang.org/x/text v0.28.0 // indirect
 )
-
-exclude github.com/getkin/kin-openapi v0.128.0

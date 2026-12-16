@@ -1,7 +1,7 @@
 ---
 name: tollbit-cli
 version: {{ .Version }}
-description: Search for news and articles and ground answers in licensed publisher content on the TollBit network, and discover and call agent functions at publisher properties. Use whenever the user wants to find news, articles, reporting, or sources on a topic or current event — searches the catalog, then prices and fetches full article content (paid) with the tollbit CLI — or wants to browse or invoke a TollBit agent function at a property with `tollbit connect` (paid per call).
+description: Search for news and articles and ground answers in licensed publisher content on the TollBit network, and discover and call agent functions at publisher properties. Use whenever the user wants to find news, articles, reporting, or sources on a topic or current event — searches the catalog, then prices and fetches full article content (paid) with the tollbit CLI — or wants to browse or invoke a TollBit agent function at a property with `tollbit connect` (paid per call). For the organization's own site analytics, it points to the tollbit-analytics skill.
 ---
 
 # TollBit CLI
@@ -108,6 +108,8 @@ tollbit connect example.com
 Inside the REPL, omit the `tollbit connect example.com` prefix (`help`, `functions "query"`, `<function> …`); `exit`, `quit` or Ctrl-D leaves it.
 
 Building your own agent functions? Run `tollbit guide --skill function-dev`.
+
+Querying your organization's site analytics (bot and agent traffic, referrals, or brands and topics with intelligence)? Run `tollbit guide --skill analytics`.
 
 ## Auth (optional)
 

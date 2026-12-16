@@ -1,68 +1,66 @@
 ---
 name: tollbit-analytics
-version: 0.6.2
-description: Query TollBit analytics for the sites of the organization the agent works for — which bots, crawlers and AI agents visit, how often, which pages they request, referrer traffic, and extracted entities and brands. Use whenever the user asks about traffic to their own sites from bots or agents, crawler activity, or TollBit analytics, with the tollbit CLI's read-only SQL.
+version: 0.6.3
+description: Query TollBit analytics for the sites of the organization the agent works for — which bots, crawlers and AI agents visit, what they read and do, AI referrals, and (with intelligence) which brands and topics AI bots read. Use whenever the user asks about bot or agent traffic to their own sites, crawler activity, brand or topic reports, or TollBit analytics, with the tollbit CLI's read-only SQL.
 ---
 
 # TollBit analytics
 
-`tollbit analytics` runs read-only SQL against TollBit analytics for the sites your operator's organization owns. Use it to answer questions such as which AI crawlers visit a site, how often, and which pages they request.
-
-Always work in this order: `schema` → `query`.
+`tollbit analytics` runs read-only SQL against analytics for the sites your operator's organization owns. Always run `schema` first, then `query`:
 
 ```bash
 tollbit analytics schema
 tollbit analytics query "SELECT user_agent, SUM(count) AS requests FROM user_agent_aggregate WHERE timestamp >= '2026-09-04' GROUP BY user_agent ORDER BY requests DESC LIMIT 20"
 ```
 
-Both commands print JSON to stdout and errors to stderr. They need an authorized agent token; the CLI starts authorization when it needs one (see the tollbit-cli skill's Auth section).
+Both print JSON to stdout and errors to stderr, and start authorization when needed.
 
-## Schema first
+## What the data can answer
 
-Run `tollbit analytics schema` once per session, before your first query. Run it again if a query fails on an unknown table or a limit. The tables, columns and limits depend on the organization's access and can change on the server, so don't rely on what you saw in an earlier session. It reports:
+The examples below are for your own reference. Share a few when the user asks what's possible, and tie them to their business if you know it, since those are the questions no dashboard answers. Broad questions, like total traffic, often have something interesting right behind them: which bots drove a change, or what they read. When that's the case, it's worth mentioning in a sentence, or offering one related question the data can answer. Keep it to one, and skip it when the user just wants the number.
 
-- `dialect`: the SQL dialect to write.
-- `tables`: the tables this organization can query, with their columns. Each table has a description and a `clustering` order; each column has a type and a description. Query only the tables and columns listed here.
-- `partition_column` and `require_partition_filter`: which date filter a table needs.
-- `limits`: the server's limits (rows, bytes scanned, time) with their values and units. Never assume a limit; read it here.
+Some of what the data can answer:
+
+- **Who's crawling:** training, AI search, user-triggered and classic search bots; new bots; fakes (a "GPTBot" not from OpenAI's network).
+- **Blocking:** whether a block took effect, and which bots keep retrying after being refused.
+- **What AI wants:** top sections per bot, how fast bots find new pages, how concentrated crawling is.
+- **Crawl vs. referrals:** what each AI company's bots read against the visits its product sends back.
+- **Agent sessions**, where available: what agents come to do, where they fail, and who gets refused.
+
+With **intelligence** (the org has it if `schema` lists brand or entity tables):
+
+- **Brand reports:** a brand's reads, share of reads, rank and page presence by category against its competitors, its co-mentions, and the well-read pages it's absent from.
+- **Leads:** least visible brands (read about, but with a small share) and the top pages missing them.
+- **Blocked demand:** attempted vs. AI reads by category, brand and bot.
+- **Topics:** which categories AI reads most, which are growing, and which are read heavily but thinly covered.
+
+Use these terms the way TollBit's Intelligence dashboard does. Your numbers can still differ from it: by default the dashboard limits brand lists and ranks to the brands most relevant to each category, and it counts only fully processed days.
+
+- **AI read:** one successful (2xx) fetch of an analyzed page by an AI bot.
+- **Attempted reads:** every AI bot attempt on analyzed pages, served or not: AI reads plus unserved attempts. Redirects (3xx) aren't counted.
+- **Unserved attempts:** attempts that got a 4xx or 5xx: blocked, paywalled, not found or errors. This is blocked demand. Served share is AI reads ÷ attempted reads.
+- **Brand AI reads:** AI reads of pages that mention the brand.
+- **Share of reads:** brand AI reads ÷ all AI reads in the scope (a category, or all). A page with several brands counts for each, so shares can add up past 100%.
+- **Rank:** position by share of reads in the scope, such as #3 of 40.
+- **Page presence:** the share of pages AI read in the scope that mention the brand. Page counts are per day and don't add across days.
+- **Co-mentions:** brands on the same pages as this one, with shared pages and their AI reads. The dashboard counts them over the brand's 100 most-read pages.
+- **Visibility opportunity:** a dashboard-only estimate of what a brand could gain on the pages where it's absent. If you estimate this yourself, explain your method and don't call it by this name.
+- **Bot access:** Blocked (no AI reads in the period), Partial (some) or Allowed (every attempt served).
+
+Share of reads and rank use AI reads only, never attempts. Attempts aren't impressions: blocked bots retry the same page, so plan campaign impressions on AI reads. Intelligence only counts analyzed pages, so its totals are lower than the raw traffic logs. They aren't meant to match.
 
 ## Writing queries
 
-- Send exactly one `SELECT` statement, quoted as a single argument. `SHOW`, `DESCRIBE` and statements that change data are rejected.
-- Always filter on `timestamp` (or `day`) to limit the scan. `LIMIT` alone does not reduce the bytes scanned.
-- Log tables hold daily counts: their `timestamp` is a day bucket at 00:00 UTC, so filter and group by whole days.
-- Entity tables hold extraction records: their `timestamp` is the extraction time. Use `UNNEST` for repeated fields.
-- Daily brand traffic needs a `day` filter. Select one `level`, and tell brand rows apart from scope totals (`entity_name = ''`).
-- Daily page counts don't add up to an exact count of distinct pages over several days.
-- Intelligence tables need publisher intelligence access as well as SQL access.
+- `schema` lists the tables, columns, required date filters and limits for this org. Read it each session, and read its descriptions before adding numbers up: some tables have overlapping rows or counts that don't add across days.
+- Send one `SELECT` as a single argument. Always filter on the table's date column; `LIMIT` doesn't reduce the scan.
+- Traffic counts are daily, in UTC, and today is partial. Sum the count column, don't `COUNT(*)`.
+- Hub pages (home, section fronts, tag pages) can swamp page and entity counts. Consider excluding them, and say so.
+- Report numbers from the results, with the date range and filters behind them.
 
-Examples (replace the dates):
+## Results
 
-```bash
-# Requests per user agent since a date
-tollbit analytics query "SELECT user_agent, SUM(count) AS requests FROM user_agent_aggregate WHERE timestamp >= '2026-09-04' GROUP BY user_agent ORDER BY requests DESC LIMIT 20"
+Output is `columns`, `rows` and `meta`. If `meta.truncated` is true, the result is incomplete: page with `ORDER BY`, `LIMIT` and `OFFSET`, or narrow the query.
 
-# Most requested paths on one host
-tollbit analytics query "SELECT path, SUM(count) AS requests FROM agent_logs_by_page WHERE host = 'example.com' AND timestamp >= '2026-09-04' GROUP BY path ORDER BY requests DESC LIMIT 20"
-
-# Daily trend for one crawler
-tollbit analytics query "SELECT timestamp, SUM(count) AS requests FROM user_agent_aggregate WHERE user_agent = 'GPTBot' AND timestamp >= '2026-08-12' GROUP BY timestamp ORDER BY timestamp"
-```
-
-## Reading results
-
-A query prints a JSON object:
-
-- `columns`: each column's `name` and `type`.
-- `rows`: arrays in column order; `null` for missing values.
-- `meta`: `row_count`, `truncated` and `duration_ms`.
-
-When `meta.truncated` is `true`, the result was cut at the server's row limit and a warning is printed to stderr. Don't treat a truncated result as complete: add `ORDER BY` with `LIMIT` and `OFFSET` to page through it, or narrow the query.
-
-## For automation
-
-- **Exit codes:** `0` success · `1` runtime error (including a rejected query) · `2` usage error · `3` authorization pending.
-- **Streams:** stdout carries only the JSON result; hints, warnings and errors go to stderr. When a query fails, read stderr: for known errors the CLI prints a next step, such as running `analytics schema` for an unknown table.
-- Report numbers from the result itself, and say which date range and filters produced them.
+Exit codes: `0` success · `1` error (including a rejected query) · `2` usage error · `3` authorization pending. On failure, read stderr for the next step.
 
 Install this skill: `tollbit guide --skill analytics --install <SKILLS_DIR>`.

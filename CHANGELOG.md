@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-16
+
+### Changed
+
+- The analytics skill (`tollbit guide --skill analytics`) now gives agents
+  examples of what the data can answer, from crawler, blocking and referral
+  analyses to agent sessions and, with intelligence access, brand reports,
+  leads, blocked demand and topics. Agents share them when a user asks
+  what's possible, and on broad questions can point out one related thing
+  the data shows. It also defines the Intelligence metrics the way the dashboard
+  does, and leaves table and column details to `tollbit analytics schema`,
+  which drops its out of date rules for the brand traffic table.
+- The CLI skill (`tollbit guide --skill cli`) now points agents to the
+  analytics skill for questions about their organization's own sites.
+
 ## [0.6.2] - 2026-12-14
 
 ### Security
